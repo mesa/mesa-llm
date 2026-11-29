@@ -4,7 +4,7 @@ from enum import Enum
 
 import mesa
 
-from mesa_llm.actions import move_one_step, wait
+from mesa_llm.actions import action, move_one_step, wait
 from mesa_llm.llm_agent import LLMAgent
 from mesa_llm.memory.st_lt_memory import STLTMemory
 
@@ -26,6 +26,13 @@ class CitizenState(Enum):
     QUIET = 1
     ACTIVE = 2
     ARRESTED = 3
+
+
+@action
+def move_random_step(agent) -> str:
+    """Move once in a randomly selected cardinal direction."""
+    directions = ("north", "south", "east", "west")
+    return move_one_step(agent, agent.random.choice(directions))
 
 
 class Citizen(LLMAgent, mesa.discrete_space.CellAgent):
@@ -75,7 +82,7 @@ class Citizen(LLMAgent, mesa.discrete_space.CellAgent):
             internal_state=internal_state,
             step_prompt=step_prompt,
             api_base=api_base,
-            actions=[move_one_step, wait],
+            actions=[move_random_step, wait],
         )
 
         self.hardship = self.random.random()
@@ -204,7 +211,7 @@ class Cop(LLMAgent, mesa.discrete_space.CellAgent):
             internal_state=internal_state,
             step_prompt=step_prompt,
             api_base=api_base,
-            actions=[move_one_step, wait],
+            actions=[move_random_step, wait],
         )
         self.max_jail_term = max_jail_term
         self.system_prompt = _COP_MOVEMENT_SYSTEM_PROMPT
