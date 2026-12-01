@@ -742,6 +742,9 @@ class LLMAgent(Agent):
         if isinstance(plan, ArchetypePlan):
             if plan.action is None:
                 raise ValueError("ArchetypePlan has no sampled action")
+            if plan._applied:
+                raise RuntimeError("ArchetypePlan already executed")
+            plan._applied = True
             result = await self.aexecute_action(plan.action)
             return ActResult(action=plan.action, result=result)
 
@@ -779,6 +782,9 @@ class LLMAgent(Agent):
         if isinstance(plan, ArchetypePlan):
             if plan.action is None:
                 raise ValueError("ArchetypePlan has no sampled action")
+            if plan._applied:
+                raise RuntimeError("ArchetypePlan already executed")
+            plan._applied = True
             result = self.execute_action(plan.action)
             return ActResult(action=plan.action, result=result)
 
