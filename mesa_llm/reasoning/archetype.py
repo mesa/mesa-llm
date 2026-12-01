@@ -8,19 +8,25 @@ reused throughout that timestep. Membership changes appear at the next step.
 This module expects a fork of LLMAgent whose apply_plan/aapply_plan dispatches
 ArchetypePlan to execute_action/aexecute_action (see the companion patch).
 """
+
 from __future__ import annotations
 
 import asyncio
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
 from mesa_llm.actions.action_manager import ActionChoice
-from mesa_llm.reasoning.reasoning import _UNSET, Observation, Plan, Reasoning, ToolSelection
+from mesa_llm.reasoning.reasoning import (
+    _UNSET,
+    Observation,
+    Plan,
+    Reasoning,
+)
 
 
 @dataclass
@@ -70,8 +76,11 @@ def parse_action(response: Any, names: tuple[str, ...]) -> str | None:
         return None
     # A sentence such as "I'll choose to `contact_partner`." is okay only if
     # it mentions exactly one *distinct* valid action identifier.
-    found = [name for name in names
-             if re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, flags=re.I)]
+    found = [
+        name
+        for name in names
+        if re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, flags=re.I)
+    ]
     return found[0] if len(found) == 1 else None
 
 
@@ -89,7 +98,7 @@ class ArchetypeManager:
         self._agent_group: dict[Any, tuple] = {}
         self._previous_membership: dict[Any, tuple] = {}
         self._noted: set[Any] = set()
-        self.llm_calls = 0            # actual requests attempted (includes retries)
+        self.llm_calls = 0  # actual requests attempted (includes retries)
         self.invalid_responses = 0
         self._lock: asyncio.Lock | None = None
         self._mode: str | None = None  # reject mixed sync/async use in same step
@@ -110,11 +119,20 @@ class ArchetypeManager:
         for agent in agents:
             obs = agent.generate_obs()
             key, context, names = agent.reasoning._inputs(obs, None)
-            model_name = getattr(agent.llm, "active_model", getattr(agent.llm, "llm_model", ""))
+            model_name = getattr(
+                agent.llm, "active_model", getattr(agent.llm, "llm_model", "")
+            )
             system_prompt = str(getattr(agent, "system_prompt", None) or "")
             # Key is hashable; system prompt and action set keep incompatible
             # agents from accidentally sharing a probability distribution.
-            identity = (type(agent), key, context, names, str(model_name), system_prompt)
+            identity = (
+                type(agent),
+                key,
+                context,
+                names,
+                str(model_name),
+                system_prompt,
+            )
             if identity not in groups:
                 groups[identity] = _Group(identity, key, context, names, agent)
             groups[identity].members.append((agent, obs))
@@ -123,8 +141,10 @@ class ArchetypeManager:
     @staticmethod
     def _prompt(group: _Group) -> str:
         choices = ", ".join(group.names)
-        return (f"{group.context}\n\nChoose exactly one action from: {choices}.\n"
-                "Reply with the exact action name only; no explanation, quotes or markdown.")
+        return (
+            f"{group.context}\n\nChoose exactly one action from: {choices}.\n"
+            "Reply with the exact action name only; no explanation, quotes or markdown."
+        )
 
     def _estimate_sync(self, group: _Group) -> None:
         answers: list[str] = []
@@ -132,7 +152,8 @@ class ArchetypeManager:
             for attempt in range(self.max_retries + 1):
                 self.llm_calls += 1
                 response = group.representative.llm.generate(
-                    prompt=self._prompt(group), tool_schema=None,
+                    prompt=self._prompt(group),
+                    tool_schema=None,
                     tool_choice="none",
                     system_prompt=group.representative.system_prompt,
                     suppress_thinking=True,
@@ -146,18 +167,21 @@ class ArchetypeManager:
             else:
                 raise ValueError(
                     f"Invalid LLM action after {self.max_retries + 1} attempt(s) "
-                    f"for archetype {group.key!r}; choose one of {group.names}")
+                    f"for archetype {group.key!r}; choose one of {group.names}"
+                )
         counts = Counter(answers)
         group.probabilities = {name: counts[name] / self.n for name in group.names}
 
     async def _estimate_async(self, groups: dict[tuple, _Group]) -> None:
         semaphore = asyncio.Semaphore(self.max_concurrency)
+
         async def one(group: _Group) -> str:
             async with semaphore:
                 for _ in range(self.max_retries + 1):
                     self.llm_calls += 1
                     response = await group.representative.llm.agenerate(
-                        prompt=self._prompt(group), tool_schema=None,
+                        prompt=self._prompt(group),
+                        tool_schema=None,
                         tool_choice="none",
                         system_prompt=group.representative.system_prompt,
                         suppress_thinking=True,
@@ -168,12 +192,13 @@ class ArchetypeManager:
                     self.invalid_responses += 1
                     group.invalid_responses += 1
                 raise ValueError(f"Invalid LLM action for archetype {group.key!r}")
+
         ordered = list(groups.values())
         # Concurrency is bounded across all groups and their n samples.
         tasks = [one(group) for group in ordered for _ in range(self.n)]
         results = await asyncio.gather(*tasks)
         for index, group in enumerate(ordered):
-            answers = results[index * self.n:(index + 1) * self.n]
+            answers = results[index * self.n : (index + 1) * self.n]
             counts = Counter(answers)
             group.probabilities = {name: counts[name] / self.n for name in group.names}
 
@@ -183,11 +208,16 @@ class ArchetypeManager:
         memberships: dict[Any, tuple] = {}
         for identity, group in groups.items():
             for agent, obs in group.members:
-                plans[agent] = agent.reasoning._sample(obs, group.key, group.probabilities, 1)
+                plans[agent] = agent.reasoning._sample(
+                    obs, group.key, group.probabilities, 1
+                )
                 memberships[agent] = identity
         previous = self._previous_membership
-        changed = sum(1 for a, group_id in memberships.items()
-                      if a in previous and previous[a] != group_id)
+        changed = sum(
+            1
+            for a, group_id in memberships.items()
+            if a in previous and previous[a] != group_id
+        )
         # Publish all new fields atomically with respect to normal execution.
         self._plans = plans
         self._groups = groups
@@ -229,22 +259,34 @@ class ArchetypeManager:
         from rich.console import Console, Group
         from rich.panel import Panel
         from rich.table import Table
+
         table = Table(show_header=True, header_style="bold cyan", box=None)
         table.add_column("Archetype")
         table.add_column("Agents", justify="right")
         table.add_column("Action probabilities")
         for group in self._groups.values():
             distribution = ", ".join(
-                f"{name}: {p:.0%}" for name, p in group.probabilities.items())
-            table.add_row(f"{group.identity[0].__name__} / {group.key!r}",
-                          str(len(group.members)), distribution)
-        footer = (f"Agents: {len(self._plans)} | Decision groups: {len(self._groups)} "
-                  f"| Samples/group: {self.n} | LLM calls (total): {self.llm_calls} "
-                  f"| Invalid responses (total): {self.invalid_responses} "
-                  f"| Changed groups: {changed}")
-        Console().print(Panel(Group(table, footer),
-                              title=f"Step {step} | Archetype Reasoning",
-                              title_align="left", border_style="magenta"))
+                f"{name}: {p:.0%}" for name, p in group.probabilities.items()
+            )
+            table.add_row(
+                f"{group.identity[0].__name__} / {group.key!r}",
+                str(len(group.members)),
+                distribution,
+            )
+        footer = (
+            f"Agents: {len(self._plans)} | Decision groups: {len(self._groups)} "
+            f"| Samples/group: {self.n} | LLM calls (total): {self.llm_calls} "
+            f"| Invalid responses (total): {self.invalid_responses} "
+            f"| Changed groups: {changed}"
+        )
+        Console().print(
+            Panel(
+                Group(table, footer),
+                title=f"Step {step} | Archetype Reasoning",
+                title_align="left",
+                border_style="magenta",
+            )
+        )
 
     def note_plan(self, agent, plan: ArchetypePlan) -> None:
         if self.display != "detailed" or agent in self._noted:
@@ -255,15 +297,20 @@ class ArchetypeManager:
             return
         identity = self._agent_group[agent]
         group = self._groups[identity]
-        memory.add_to_memory(type="archetype", content={
-            "total_archetypes": len(self._groups),
-            "total_agents": len(self._plans),
-            "group": str(plan.archetype_key),
-            "group_size": len(group.members),
-            "selection": "independent sample of shared distribution",
-            "probabilities": {name: f"{p:.1%}" for name, p in plan.probabilities.items()},
-            "sampled_action": plan.action.name if plan.action else None,
-        })
+        memory.add_to_memory(
+            type="archetype",
+            content={
+                "total_archetypes": len(self._groups),
+                "total_agents": len(self._plans),
+                "group": str(plan.archetype_key),
+                "group_size": len(group.members),
+                "selection": "independent sample of shared distribution",
+                "probabilities": {
+                    name: f"{p:.1%}" for name, p in plan.probabilities.items()
+                },
+                "sampled_action": plan.action.name if plan.action else None,
+            },
+        )
 
     def get_plan(self, agent) -> ArchetypePlan:
         if self._prepared_step != agent.model.steps or agent not in self._plans:
@@ -284,6 +331,7 @@ class ArchetypeManager:
 
 class ArchetypeReasoning(Reasoning):
     """A per-agent adapter with model-scoped, per-step shared LLM estimates."""
+
     _n = 3
     _key_fn: Callable | None = None
     _prompt_fn: Callable | None = None
@@ -292,9 +340,16 @@ class ArchetypeReasoning(Reasoning):
     _max_retries = 1
 
     @classmethod
-    def configure(cls, *, n: int = 3, key_fn: Callable,
-                  prompt_fn: Callable | None = None, display: str = "summary",
-                  max_concurrency: int = 8, max_retries: int = 1):
+    def configure(
+        cls,
+        *,
+        n: int = 3,
+        key_fn: Callable,
+        prompt_fn: Callable | None = None,
+        display: str = "summary",
+        max_concurrency: int = 8,
+        max_retries: int = 1,
+    ):
         if type(n) is not int or n < 1:
             raise ValueError("n must be a positive integer")
         if type(max_concurrency) is not int or max_concurrency < 1:
@@ -305,12 +360,18 @@ class ArchetypeReasoning(Reasoning):
             raise TypeError("key_fn and prompt_fn must be callable")
         if display not in ("off", "summary", "detailed"):
             raise ValueError("display must be 'off', 'summary' or 'detailed'")
-        return type(f"Configured{cls.__name__}", (cls,), {
-            "_n": n, "_key_fn": staticmethod(key_fn),
-            "_prompt_fn": staticmethod(prompt_fn) if prompt_fn else None,
-            "_display": display, "_max_concurrency": max_concurrency,
-            "_max_retries": max_retries,
-        })
+        return type(
+            f"Configured{cls.__name__}",
+            (cls,),
+            {
+                "_n": n,
+                "_key_fn": staticmethod(key_fn),
+                "_prompt_fn": staticmethod(prompt_fn) if prompt_fn else None,
+                "_display": display,
+                "_max_concurrency": max_concurrency,
+                "_max_retries": max_retries,
+            },
+        )
 
     @property
     def manager(self) -> ArchetypeManager:
@@ -322,7 +383,8 @@ class ArchetypeReasoning(Reasoning):
         cls = type(self)
         if cls not in managers:
             managers[cls] = ArchetypeManager(
-                self._n, self._display, self._max_concurrency, self._max_retries)
+                self._n, self._display, self._max_concurrency, self._max_retries
+            )
         return managers[cls]
 
     def _inputs(self, obs: Observation, prompt: str | None):
@@ -332,7 +394,9 @@ class ArchetypeReasoning(Reasoning):
         try:
             hash(key)
         except TypeError as exc:
-            raise ValueError("key_fn must return a hashable discrete archetype key") from exc
+            raise ValueError(
+                "key_fn must return a hashable discrete archetype key"
+            ) from exc
         available = self.agent._action_manager.available_actions(agent=self.agent)
         names = tuple(sorted(available))
         if not names:
@@ -340,7 +404,8 @@ class ArchetypeReasoning(Reasoning):
         for name in names:
             try:
                 self.agent._action_manager.validate(
-                    self.agent, ActionChoice(name=name, arguments={}))
+                    self.agent, ActionChoice(name=name, arguments={})
+                )
             except (ValueError, TypeError) as exc:
                 raise ValueError(f"Action {name!r} must accept no arguments") from exc
         context = self._prompt_fn(key) if self._prompt_fn else f"Archetype: {key!r}."
@@ -362,11 +427,18 @@ class ArchetypeReasoning(Reasoning):
                 action_name = candidate
                 break
         choice = self.agent._action_manager.validate(
-            self.agent, ActionChoice(name=action_name, arguments={}))
+            self.agent, ActionChoice(name=action_name, arguments={})
+        )
         return ArchetypePlan(
             step=obs.step,
-            llm_plan=SimpleNamespace(content=f"Archetype action: {action_name}", tool_calls=None),
-            ttl=ttl, action=choice, probabilities=dict(probabilities), archetype_key=key)
+            llm_plan=SimpleNamespace(
+                content=f"Archetype action: {action_name}", tool_calls=None
+            ),
+            ttl=ttl,
+            action=choice,
+            probabilities=dict(probabilities),
+            archetype_key=key,
+        )
 
     @staticmethod
     def _check(prompt, obs, ttl, tools, tool_calls, selected_tools):
@@ -375,16 +447,28 @@ class ArchetypeReasoning(Reasoning):
         if tool_calls not in ("auto", None):
             raise ValueError("ArchetypeReasoning does not generate tool calls")
         if prompt is not None or obs is not None or ttl != 1:
-            raise ValueError("Staged archetype planning uses frozen inputs; no overrides, ttl=1")
+            raise ValueError(
+                "Staged archetype planning uses frozen inputs; no overrides, ttl=1"
+            )
 
     def _peers(self):
         manager, cls = self.manager, type(self)
-        return [a for a in list(self.agent.model.agents)
-                if isinstance(getattr(a, "reasoning", None), cls)
-                and a.reasoning.manager is manager]
+        return [
+            a
+            for a in list(self.agent.model.agents)
+            if isinstance(getattr(a, "reasoning", None), cls)
+            and a.reasoning.manager is manager
+        ]
 
-    def plan(self, prompt=None, obs=None, ttl=1, tools=_UNSET,
-             tool_calls="auto", selected_tools=_UNSET):
+    def plan(
+        self,
+        prompt=None,
+        obs=None,
+        ttl=1,
+        tools=_UNSET,
+        tool_calls="auto",
+        selected_tools=_UNSET,
+    ):
         self._check(prompt, obs, ttl, tools, tool_calls, selected_tools)
         manager = self.manager
         if manager._prepared_step != self.agent.model.steps:
@@ -393,15 +477,24 @@ class ArchetypeReasoning(Reasoning):
             raise RuntimeError("Cannot mix sync plan and async aplan in one timestep")
         return manager.get_plan(self.agent)
 
-    async def aplan(self, prompt=None, obs=None, ttl=1, tools=_UNSET,
-                    tool_calls="auto", selected_tools=_UNSET):
+    async def aplan(
+        self,
+        prompt=None,
+        obs=None,
+        ttl=1,
+        tools=_UNSET,
+        tool_calls="auto",
+        selected_tools=_UNSET,
+    ):
         self._check(prompt, obs, ttl, tools, tool_calls, selected_tools)
         manager = self.manager
         async with manager.lock:
             if manager._prepared_step != self.agent.model.steps:
                 await manager.aprepare_step(self._peers())
             elif manager._mode != "async":
-                raise RuntimeError("Cannot mix sync plan and async aplan in one timestep")
+                raise RuntimeError(
+                    "Cannot mix sync plan and async aplan in one timestep"
+                )
             return manager.get_plan(self.agent)
 
     def act(self, **kwargs):

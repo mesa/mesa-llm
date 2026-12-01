@@ -2,6 +2,7 @@
 
 Run in the Mesa-LLM repository with: pytest -q tests/test_reasoning/test_archetype.py
 """
+
 import asyncio
 import random
 from types import SimpleNamespace
@@ -16,7 +17,9 @@ from mesa_llm.reasoning.archetype import (
 
 
 def response(content):
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+    return SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+    )
 
 
 class FakeActions:
@@ -78,26 +81,34 @@ def setup(ngroups=2, per_group=3, n=3, outputs=None, display="off", **kwargs):
     model = FakeModel()
     llm = FakeLLM(outputs)
     reasoning_cls = ArchetypeReasoning.configure(
-        n=n, key_fn=lambda agent, obs: agent.group,
-        display=display, **kwargs,
+        n=n,
+        key_fn=lambda agent, obs: agent.group,
+        display=display,
+        **kwargs,
     )
-    agents = [FakeAgent(model, reasoning_cls, group, llm)
-              for group in range(ngroups) for _ in range(per_group)]
+    agents = [
+        FakeAgent(model, reasoning_cls, group, llm)
+        for group in range(ngroups)
+        for _ in range(per_group)
+    ]
     return model, llm, agents
 
 
-@pytest.mark.parametrize("text,expected", [
-    ("buy", "buy"),
-    ("BUY", "buy"),
-    ("`contact_partner`", "contact_partner"),
-    ("I'll choose to `contact_partner`.", "contact_partner"),
-    ('{"action":"wait"}', "wait"),
-    ("<think>buy</think>wait", "wait"),
-    ("buy or wait", None),
-    ("contact_partner and wait", None),
-    ("unknown_action", None),
-    ("", None),
-])
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("buy", "buy"),
+        ("BUY", "buy"),
+        ("`contact_partner`", "contact_partner"),
+        ("I'll choose to `contact_partner`.", "contact_partner"),
+        ('{"action":"wait"}', "wait"),
+        ("<think>buy</think>wait", "wait"),
+        ("buy or wait", None),
+        ("contact_partner and wait", None),
+        ("unknown_action", None),
+        ("", None),
+    ],
+)
 def test_parse_action(text, expected):
     assert parse_action(response(text), FakeActions.names) == expected
 
@@ -114,13 +125,20 @@ def test_shared_llm_calls_and_frozen_plans():
 
 
 def test_probability_estimation():
-    _, llm, agents = setup(ngroups=1, per_group=5, n=4,
-                           outputs=["buy", "buy", "wait", "contact_partner"])
+    _, llm, agents = setup(
+        ngroups=1, per_group=5, n=4, outputs=["buy", "buy", "wait", "contact_partner"]
+    )
     plans = [a.reasoning.plan() for a in agents]
     assert llm.calls == 4
-    assert all(p.probabilities == {
-        "buy": 0.5, "contact_partner": 0.25, "wait": 0.25,
-    } for p in plans)
+    assert all(
+        p.probabilities
+        == {
+            "buy": 0.5,
+            "contact_partner": 0.25,
+            "wait": 0.25,
+        }
+        for p in plans
+    )
 
 
 def test_independent_sampling_shared_distribution():
@@ -152,8 +170,9 @@ def test_group_membership_changes_next_step():
 
 
 def test_invalid_reply_retried():
-    _, llm, agents = setup(ngroups=1, n=2, outputs=["bad", "buy", "wait"],
-                           max_retries=1)
+    _, llm, agents = setup(
+        ngroups=1, n=2, outputs=["bad", "buy", "wait"], max_retries=1
+    )
     plan = agents[0].reasoning.plan()
     assert llm.calls == 3
     assert plan.probabilities == {"buy": 0.5, "contact_partner": 0.0, "wait": 0.5}
@@ -161,8 +180,9 @@ def test_invalid_reply_retried():
 
 
 def test_failed_estimation_does_not_publish_partial_plans():
-    _, llm, agents = setup(ngroups=2, n=1, outputs=["buy", "bad", "bad", "wait", "buy"],
-                           max_retries=1)
+    _, llm, agents = setup(
+        ngroups=2, n=1, outputs=["buy", "bad", "bad", "wait", "buy"], max_retries=1
+    )
     manager = agents[0].reasoning.manager
     with pytest.raises(ValueError, match="Invalid LLM action"):
         agents[0].reasoning.plan()
@@ -211,6 +231,7 @@ def test_async_concurrent_callers_share_preparation():
         assert len(plans) == 20
         assert all(a.obs_calls == 1 for a in agents)
         return agents[0].reasoning.manager
+
     manager = asyncio.run(run())
     assert manager.step == 1
 
@@ -221,6 +242,7 @@ def test_async_retry():
         plan = await agents[0].reasoning.aplan()
         assert plan.action.name == "wait"
         assert llm.calls == 2
+
     asyncio.run(run())
 
 
