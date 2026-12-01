@@ -1,6 +1,6 @@
 """Unit tests for ArchetypeReasoning. No external LLM service required.
 
-Run in the Mesa-LLM repository with: pytest -q tests/test_archetype.py
+Run in the Mesa-LLM repository with: pytest -q tests/test_reasoning/test_archetype.py
 """
 import asyncio
 import random
@@ -161,7 +161,7 @@ def test_invalid_reply_retried():
 
 
 def test_failed_estimation_does_not_publish_partial_plans():
-    _, llm, agents = setup(ngroups=1, n=2, outputs=["bad", "bad", "buy", "buy"],
+    _, llm, agents = setup(ngroups=2, n=1, outputs=["buy", "bad", "bad", "wait", "buy"],
                            max_retries=1)
     manager = agents[0].reasoning.manager
     with pytest.raises(ValueError, match="Invalid LLM action"):
@@ -169,7 +169,8 @@ def test_failed_estimation_does_not_publish_partial_plans():
     assert manager.step is None
     assert manager._plans == {}
     # Retry the full step after bad responses, not just one agent.
-    assert agents[0].reasoning.plan().action.name == "buy"
+    assert agents[0].reasoning.plan().action.name == "wait"
+    assert llm.calls == 5
     assert len(manager._plans) == len(agents)
 
 
