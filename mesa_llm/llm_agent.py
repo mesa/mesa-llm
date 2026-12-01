@@ -197,6 +197,7 @@ class LLMAgent(Agent):
         model: Model,
         reasoning: type[Reasoning],
         llm_model: str = "gemini/gemini-2.0-flash",
+        fallback_model: str | None = None,
         system_prompt: str | None = None,
         vision: float | None = None,
         internal_state: list[str] | str | None = None,
@@ -213,9 +214,10 @@ class LLMAgent(Agent):
             self.step_prompt = step_prompt
             self.llm = ModuleLLM(
                 llm_model=llm_model,
+                completion_kwargs=completion_kwargs,
+                fallback_model=fallback_model,
                 system_prompt=system_prompt,
                 api_base=api_base,
-                completion_kwargs=completion_kwargs,
             )
 
             self.memory = STLTMemory(
@@ -223,6 +225,7 @@ class LLMAgent(Agent):
                 short_term_capacity=5,
                 consolidation_capacity=2,
                 llm_model=llm_model,
+                fallback_model=fallback_model,
                 api_base=api_base,
                 completion_kwargs=completion_kwargs,
             )
