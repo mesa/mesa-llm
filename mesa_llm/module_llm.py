@@ -43,6 +43,7 @@ class ModuleLLM:
         fallback_model: str | None = None,
         api_base: str | None = None,
         system_prompt: str | None = None,
+        completion_kwargs: dict | None = None,
     ):
         """
         Initialize the LLM module
@@ -52,6 +53,9 @@ class ModuleLLM:
                 "{provider}/{model}" (for example, "openai/gpt-4o").
             api_base: The API base to use if the LLM provider is Ollama
             system_prompt: The system prompt to use for the LLM
+            completion_kwargs: Sampling parameters to be passed to the LLM
+                such as temperature and seed. Internal keys take priority
+                and seed support depends on provider.
 
         Raises:
             ValueError: If llm_model is not in the expected "{provider}/{model}"
@@ -61,6 +65,7 @@ class ModuleLLM:
         self.llm_model = llm_model
         self.fallback_model = fallback_model
         self.system_prompt = system_prompt
+        self.completion_kwargs = dict(completion_kwargs or {})
         self._fallback_active = False
 
         if "/" not in llm_model:
@@ -234,7 +239,8 @@ class ModuleLLM:
         model: str,
     ) -> dict:
         completion_kwargs = {
-            "model": model,
+            **self.completion_kwargs,  # user sampling setting
+            "model": model,  # internal keys always win
             "messages": messages,
             "tools": tool_schema,
             "tool_choice": tool_choice if tool_schema else None,

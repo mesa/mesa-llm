@@ -303,6 +303,7 @@ class Memory(ABC):
         display: bool = True,
         api_base: str | None = None,
         additive_event_types: list[str] | set[str] | tuple[str, ...] | None = None,
+        completion_kwargs: dict | None = None,
     ):
         """
         Initialize the memory
@@ -317,11 +318,16 @@ class Memory(ABC):
                 ``{"message", "action"}``. For example, ``message`` and
                 ``action`` accumulate by default, while ``observation`` and
                 ``plan`` overwrite unless explicitly included here.
+            completion_kwargs : extra arguments passed to the LLM, such as
+                ``temperature`` or ``seed``, used when summarizing memory
         """
         self.agent = agent
         if llm_model:
             self.llm = ModuleLLM(
-                llm_model=llm_model, fallback_model=fallback_model, api_base=api_base
+                llm_model=llm_model,
+                fallback_model=fallback_model,
+                api_base=api_base,
+                completion_kwargs=completion_kwargs,
             )
 
         self.display = display
