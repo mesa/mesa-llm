@@ -1,6 +1,6 @@
 import math
 from enum import Enum
-from typing import ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal
 
 import pytest
 
@@ -268,6 +268,40 @@ class TestToolDecoractor:
         annotation,
     ):
         assert _python_to_json_type(annotation) == {"type": "object"}
+
+    def test_python_to_json_type_any_accepts_any_json_value(self):
+        assert _python_to_json_type(Any) == {}
+        assert _python_to_json_type(list[Any]) == {"type": "array", "items": {}}
+        assert _python_to_json_type(dict[str, Any]) == {
+            "type": "object",
+            "additionalProperties": {},
+        }
+
+    def test_tool_schema_unannotated_parameter_accepts_any_json_value(self):
+        _GLOBAL_TOOL_REGISTRY.pop("echo_untyped_value", None)
+
+        def echo_untyped_value(agent, value) -> str:
+            """Echo a value without a type annotation.
+
+            Args:
+                agent: The agent making the request.
+                value: Value to echo.
+
+            Returns:
+                The echoed value.
+            """
+            del agent
+            return str(value)
+
+        decorated_tool = tool(echo_untyped_value)
+
+        try:
+            properties = decorated_tool.__tool_schema__["function"]["parameters"][
+                "properties"
+            ]
+            assert properties["value"] == {"description": "Value to echo."}
+        finally:
+            _GLOBAL_TOOL_REGISTRY.pop("echo_untyped_value", None)
 
     def test_python_to_json_type_heterogeneous_json_literal_omits_type(self):
         assert _python_to_json_type(Literal["a", 2, False, None, 1.5]) == {

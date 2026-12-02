@@ -196,6 +196,10 @@ def _python_to_json_type(py_type: Any) -> dict[str, Any]:
     if py_type is type(None):
         return {"type": "null"}
 
+    # Any (also used for unannotated parameters) accepts any JSON value
+    if py_type is Any:
+        return {}
+
     # Handle string annotations by trying to evaluate them
     if isinstance(py_type, str):
         # Try to handle common string representations
