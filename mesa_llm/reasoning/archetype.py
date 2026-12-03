@@ -101,12 +101,23 @@ class ArchetypeManager:
         self.llm_calls = 0  # actual requests attempted (includes retries)
         self.invalid_responses = 0
         self._lock: asyncio.Lock | None = None
+        self._lock_loop: asyncio.AbstractEventLoop | None = None
         self._mode: str | None = None  # reject mixed sync/async use in same step
 
     @property
     def lock(self) -> asyncio.Lock:
-        if self._lock is None:
+        """Return a lock scoped to the current event loop."""
+        loop = asyncio.get_running_loop()
+
+        if self._lock_loop is not loop:
+            if self._lock is not None and self._lock.locked():
+                raise RuntimeError(
+                    "Archetype preparation is active in another event loop"
+                )
+
             self._lock = asyncio.Lock()
+            self._lock_loop = loop
+
         return self._lock
 
     @property
