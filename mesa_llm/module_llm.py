@@ -62,6 +62,7 @@ class ModuleLLM:
         self.fallback_model = fallback_model
         self.system_prompt = system_prompt
         self._fallback_active = False
+        self._primary_key_missing = False
 
         if "/" not in llm_model:
             raise ValueError(
@@ -89,6 +90,7 @@ class ModuleLLM:
                         self.fallback_model,
                     )
                     self.api_key = None
+                    self._primary_key_missing = True
                 else:
                     raise ValueError(
                         f"No API key found for {provider}. Please set the {provider}_API_KEY environment variable (e.g., in your .env file)."
@@ -114,6 +116,20 @@ class ModuleLLM:
         if self._fallback_active and self.fallback_model:
             return self.fallback_model
         return self.llm_model
+
+    def _can_fall_back(self, model_used: str) -> bool:
+        """Whether a failed call to ``model_used`` should move to the fallback.
+
+        One-shot completions must not fall back (and so must not switch the
+        model permanently), unless the primary API key is missing. In that case
+        the primary can never work and the fallback is the only model that can
+        answer, as ``__init__`` promises.
+        """
+        if not self.fallback_model or self._fallback_active:
+            return False
+        if model_used != self.llm_model:
+            return False
+        return not _ONE_SHOT_COMPLETION.get() or self._primary_key_missing
 
     def _switch_to_fallback(self):
         if self.fallback_model and not self._fallback_active:
@@ -309,11 +325,7 @@ class ModuleLLM:
             logger.info("LLM request handled by model: %s", model_to_use)
             return response
         except Exception as error:
-            if (
-                self.fallback_model
-                and not self._fallback_active
-                and model_to_use == self.llm_model
-            ):
+            if self._can_fall_back(model_to_use):
                 self._switch_to_fallback()
                 try:
                     fallback_kwargs = self._build_completion_kwargs(
@@ -389,11 +401,7 @@ class ModuleLLM:
                     logger.info("LLM request handled by model: %s", model_to_use)
                     return response
                 except Exception as error:
-                    if (
-                        self.fallback_model
-                        and not self._fallback_active
-                        and model_to_use == self.llm_model
-                    ):
+                    if self._can_fall_back(model_to_use):
                         self._switch_to_fallback()
                         try:
                             fallback_kwargs = self._build_completion_kwargs(
