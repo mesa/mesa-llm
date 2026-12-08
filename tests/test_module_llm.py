@@ -112,6 +112,81 @@ class TestModuleLLM:
         assert response is not None
         assert calls == ["openai/gpt-4o", "ollama/llama3"]
 
+    def test_one_shot_generate_does_not_use_fallback(self, monkeypatch):
+        calls = []
+
+        def fake_completion(**kwargs):
+            calls.append(kwargs["model"])
+            raise ValueError("primary failed")
+
+        monkeypatch.setattr("mesa_llm.module_llm.completion", fake_completion)
+
+        llm = ModuleLLM(
+            llm_model="openai/gpt-4o",
+            fallback_model="ollama/llama3",
+        )
+
+        with (
+            pytest.raises(ValueError, match="primary failed"),
+            llm._one_shot_completion(),
+        ):
+            llm.generate(prompt="hello")
+
+        assert calls == ["openai/gpt-4o"]
+        assert llm.active_model == "openai/gpt-4o"
+
+    @pytest.mark.asyncio
+    async def test_one_shot_agenerate_does_not_use_fallback(self, monkeypatch):
+        calls = []
+
+        async def fake_acompletion(**kwargs):
+            calls.append(kwargs["model"])
+            raise ValueError("primary failed")
+
+        monkeypatch.setattr("mesa_llm.module_llm.acompletion", fake_acompletion)
+
+        llm = ModuleLLM(
+            llm_model="openai/gpt-4o",
+            fallback_model="ollama/llama3",
+        )
+
+        with (
+            pytest.raises(ValueError, match="primary failed"),
+            llm._one_shot_completion(),
+        ):
+            await llm.agenerate(prompt="hello")
+
+        assert calls == ["openai/gpt-4o"]
+        assert llm.active_model == "openai/gpt-4o"
+
+    def test_one_shot_generate_uses_fallback_when_primary_key_missing(
+        self, monkeypatch
+    ):
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        calls = []
+
+        def fake_completion(**kwargs):
+            calls.append(kwargs["model"])
+            if kwargs["model"] == "openai/gpt-4o":
+                raise ValueError("no key")
+            return {
+                "model": "ollama/llama3",
+                "choices": [{"message": {"content": "ok"}}],
+            }
+
+        monkeypatch.setattr("mesa_llm.module_llm.completion", fake_completion)
+
+        llm = ModuleLLM(
+            llm_model="openai/gpt-4o",
+            fallback_model="ollama/llama3",
+        )
+
+        with llm._one_shot_completion():
+            response = llm.generate(prompt="hello")
+
+        assert response is not None
+        assert calls == ["openai/gpt-4o", "ollama/llama3"]
+
     def test_build_messages(self):
         # Test _build_messages with string prompt
         llm = ModuleLLM(llm_model="openai/gpt-4o")
