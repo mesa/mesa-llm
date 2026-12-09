@@ -5,6 +5,9 @@ Run in the Mesa-LLM repository with: pytest -q tests/test_reasoning/test_archety
 
 import asyncio
 import random
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Lock
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -220,6 +223,96 @@ def test_invalid_unhashable_key():
     agent = FakeAgent(model, config, "unused", FakeLLM())
     with pytest.raises(ValueError, match="hashable"):
         agent.reasoning.plan()
+
+
+
+def test_sync_threaded_preparation_runs_once():
+    """Concurrent sync plans must reuse one frozen batch per timestep."""
+    _, llm, agents = setup(ngroups=1, per_group=2, n=1)
+    first_request_started = Event()
+    release_first_request = Event()
+    counter_lock = Lock()
+
+    def blocking_generate(**kwargs):
+        with counter_lock:
+            llm.calls += 1
+            attempt = llm.calls
+        first_request_started.set()
+        if not release_first_request.wait(timeout=5):
+            raise TimeoutError("Blocked LLM request was not released")
+        return response("buy" if attempt == 1 else "wait")
+
+    llm.generate = blocking_generate
+
+    def second_plan(started):
+        started.set()
+        return agents[1].reasoning.plan()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(agents[0].reasoning.plan)
+        try:
+            assert first_request_started.wait(timeout=5)
+            second_started = Event()
+            second = pool.submit(second_plan, second_started)
+            assert second_started.wait(timeout=5)
+            # Keep the first request blocked while the second worker starts.
+            time.sleep(0.05)
+        finally:
+            release_first_request.set()
+        first_plan = first.result(timeout=5)
+        second_plan_result = second.result(timeout=5)
+
+    manager = agents[0].reasoning.manager
+    assert llm.calls == 1
+    assert first_plan is manager.get_plan(agents[0])
+    assert second_plan_result is manager.get_plan(agents[1])
+    assert first_plan.probabilities == second_plan_result.probabilities
+    assert agents[0].obs_calls == agents[1].obs_calls == 1
+
+
+def test_lazy_manager_creation_is_thread_safe(monkeypatch):
+    """Two workers must not create distinct managers for one model/class."""
+    import mesa_llm.reasoning.archetype as archetype_module
+
+    _, _, agents = setup(ngroups=1, per_group=2, n=1)
+    original_init = archetype_module.ArchetypeManager.__init__
+    first_constructor_started = Event()
+    release_first_constructor = Event()
+    counter_lock = Lock()
+    constructor_calls = 0
+
+    def slow_init(self, *args, **kwargs):
+        nonlocal constructor_calls
+        with counter_lock:
+            constructor_calls += 1
+            first = constructor_calls == 1
+        if first:
+            first_constructor_started.set()
+            if not release_first_constructor.wait(timeout=5):
+                raise TimeoutError("Manager constructor was not released")
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(archetype_module.ArchetypeManager, "__init__", slow_init)
+
+    def read_manager(started):
+        started.set()
+        return agents[1].reasoning.manager
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(lambda: agents[0].reasoning.manager)
+        try:
+            assert first_constructor_started.wait(timeout=5)
+            second_started = Event()
+            second = pool.submit(read_manager, second_started)
+            assert second_started.wait(timeout=5)
+            time.sleep(0.05)
+        finally:
+            release_first_constructor.set()
+        first_manager = first.result(timeout=5)
+        second_manager = second.result(timeout=5)
+
+    assert constructor_calls == 1
+    assert first_manager is second_manager
 
 
 def test_async_concurrent_callers_share_preparation():
