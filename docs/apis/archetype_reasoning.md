@@ -48,9 +48,9 @@ def archetype_prompt(key):
 
 EVReasoning = ArchetypeReasoning.configure(
     n=3,
-    key_fn=archetype_key,     
+    key_fn=archetype_key,
     prompt_fn=archetype_prompt,
-    display="summary",        
+    display="summary",
 )
 
 
