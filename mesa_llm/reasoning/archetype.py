@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 from collections import Counter
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
@@ -27,6 +28,10 @@ from mesa_llm.reasoning.reasoning import (
     Plan,
     Reasoning,
 )
+
+
+# Protect lazy model-level manager creation across worker threads.
+_MANAGER_CREATION_LOCK = threading.Lock()
 
 
 @dataclass
@@ -100,6 +105,7 @@ class ArchetypeManager:
         self._noted: set[Any] = set()
         self.llm_calls = 0  # actual requests attempted (includes retries)
         self.invalid_responses = 0
+        self._sync_lock = threading.RLock()
         self._lock: asyncio.Lock | None = None
         self._lock_loop: asyncio.AbstractEventLoop | None = None
         self._mode: str | None = None  # reject mixed sync/async use in same step
@@ -244,16 +250,22 @@ class ArchetypeManager:
                 pass
 
     def prepare_step(self, agents) -> None:
-        agents = list(agents)
-        if not agents:
-            raise ValueError("No agents provided for archetype preparation")
-        step = agents[0].model.steps
-        if self._prepared_step == step:
-            return
-        groups = self._stage(agents)
-        for group in groups.values():
-            self._estimate_sync(group)
-        self._publish(groups, step, "sync")
+        # This method can also be called directly, outside plan().
+        with self._sync_lock:
+            agents = list(agents)
+            if not agents:
+                raise ValueError("No agents provided for archetype preparation")
+            step = agents[0].model.steps
+            if self._prepared_step == step:
+                if self._mode != "sync":
+                    raise RuntimeError(
+                        "Cannot mix sync plan and async aplan in one timestep"
+                    )
+                return
+            groups = self._stage(agents)
+            for group in groups.values():
+                self._estimate_sync(group)
+            self._publish(groups, step, "sync")
 
     async def aprepare_step(self, agents) -> None:
         agents = list(agents)
@@ -324,20 +336,22 @@ class ArchetypeManager:
         )
 
     def get_plan(self, agent) -> ArchetypePlan:
-        if self._prepared_step != agent.model.steps or agent not in self._plans:
-            raise RuntimeError("No frozen archetype plan for this agent and timestep")
-        plan = self._plans[agent]
-        self.note_plan(agent, plan)
-        return plan
+        with self._sync_lock:
+            if self._prepared_step != agent.model.steps or agent not in self._plans:
+                raise RuntimeError("No frozen archetype plan for this agent and timestep")
+            plan = self._plans[agent]
+            self.note_plan(agent, plan)
+            return plan
 
     def finish_step(self):
         """Optional explicit cleanup; automatic rollover also works."""
-        self._prepared_step = None
-        self._plans = {}
-        self._groups = {}
-        self._agent_group = {}
-        self._noted = set()
-        self._mode = None
+        with self._sync_lock:
+            self._prepared_step = None
+            self._plans = {}
+            self._groups = {}
+            self._agent_group = {}
+            self._noted = set()
+            self._mode = None
 
 
 class ArchetypeReasoning(Reasoning):
@@ -387,16 +401,17 @@ class ArchetypeReasoning(Reasoning):
     @property
     def manager(self) -> ArchetypeManager:
         model = self.agent.model
-        managers = getattr(model, "_mesa_llm_archetype_managers", None)
-        if managers is None:
-            managers = {}
-            model._mesa_llm_archetype_managers = managers
         cls = type(self)
-        if cls not in managers:
-            managers[cls] = ArchetypeManager(
-                self._n, self._display, self._max_concurrency, self._max_retries
-            )
-        return managers[cls]
+        with _MANAGER_CREATION_LOCK:
+            managers = getattr(model, "_mesa_llm_archetype_managers", None)
+            if managers is None:
+                managers = {}
+                model._mesa_llm_archetype_managers = managers
+            if cls not in managers:
+                managers[cls] = ArchetypeManager(
+                    self._n, self._display, self._max_concurrency, self._max_retries
+                )
+            return managers[cls]
 
     def _inputs(self, obs: Observation, prompt: str | None):
         if self._key_fn is None:
@@ -482,11 +497,16 @@ class ArchetypeReasoning(Reasoning):
     ):
         self._check(prompt, obs, ttl, tools, tool_calls, selected_tools)
         manager = self.manager
-        if manager._prepared_step != self.agent.model.steps:
-            manager.prepare_step(self._peers())
-        elif manager._mode != "sync":
-            raise RuntimeError("Cannot mix sync plan and async aplan in one timestep")
-        return manager.get_plan(self.agent)
+        # The step check, snapshot, LLM calls, publication and plan read
+        # must be one critical section under multithreaded stepping.
+        with manager._sync_lock:
+            if manager._prepared_step != self.agent.model.steps:
+                manager.prepare_step(self._peers())
+            elif manager._mode != "sync":
+                raise RuntimeError(
+                    "Cannot mix sync plan and async aplan in one timestep"
+                )
+            return manager.get_plan(self.agent)
 
     async def aplan(
         self,
