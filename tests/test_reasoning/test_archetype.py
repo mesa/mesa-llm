@@ -225,7 +225,6 @@ def test_invalid_unhashable_key():
         agent.reasoning.plan()
 
 
-
 def test_sync_threaded_preparation_runs_once():
     """Concurrent sync plans must reuse one frozen batch per timestep."""
     _, llm, agents = setup(ngroups=1, per_group=2, n=1)
