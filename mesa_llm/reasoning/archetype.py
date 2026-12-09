@@ -29,7 +29,6 @@ from mesa_llm.reasoning.reasoning import (
     Reasoning,
 )
 
-
 # Protect lazy model-level manager creation across worker threads.
 _MANAGER_CREATION_LOCK = threading.Lock()
 
@@ -338,7 +337,9 @@ class ArchetypeManager:
     def get_plan(self, agent) -> ArchetypePlan:
         with self._sync_lock:
             if self._prepared_step != agent.model.steps or agent not in self._plans:
-                raise RuntimeError("No frozen archetype plan for this agent and timestep")
+                raise RuntimeError(
+                    "No frozen archetype plan for this agent and timestep"
+                )
             plan = self._plans[agent]
             self.note_plan(agent, plan)
             return plan
