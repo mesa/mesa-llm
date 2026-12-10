@@ -201,3 +201,115 @@ def test_step_agents_parallel_sync_in_running_loop():
     asyncio.run(wrapper())
     assert a1.counter == 1
     assert a2.counter == 1
+
+
+class FailingSyncAgent(Agent):
+    def step(self):
+        raise RuntimeError("sync boom")
+
+
+class FailingAsyncAgent(Agent):
+    async def astep(self):
+        raise RuntimeError("async boom")
+
+    async def custom_async(self):
+        raise ValueError("custom async boom")
+
+
+class CustomAsyncAgent(Agent):
+    def __init__(self, model):
+        super().__init__(model)
+        self.counter = 0
+
+    async def custom_async(self):
+        self.counter += 1
+        return "ok"
+
+
+@pytest.mark.asyncio
+async def test_step_agents_parallel_isolates_failure(caplog):
+    m = DummyModel()
+    failing = FailingAsyncAgent(m)
+    working = AsyncAgent(m)
+
+    with caplog.at_level("ERROR", logger="mesa_llm.parallel_stepping"):
+        failures = await step_agents_parallel([failing, working])
+
+    assert working.counter == 1
+    assert len(failures) == 1
+    assert failures[0][0] is failing
+    assert isinstance(failures[0][1], RuntimeError)
+    assert str(failing.unique_id) in caplog.text
+    assert "async boom" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_step_agents_parallel_raise_on_error():
+    m = DummyModel()
+    failing = FailingAsyncAgent(m)
+    working = AsyncAgent(m)
+
+    with pytest.raises(RuntimeError, match="async boom"):
+        await step_agents_parallel([failing, working], raise_on_error=True)
+
+    assert working.counter == 1
+
+
+def test_step_agents_multithreaded_isolates_failure(caplog):
+    m = DummyModel()
+    failing_sync = FailingSyncAgent(m)
+    failing_async = FailingAsyncAgent(m)
+    working = SyncAgent(m)
+
+    with caplog.at_level("ERROR", logger="mesa_llm.parallel_stepping"):
+        failures = step_agents_multithreaded([failing_sync, working, failing_async])
+
+    assert working.counter == 1
+    assert [agent for agent, _ in failures] == [failing_sync, failing_async]
+    assert "sync boom" in caplog.text
+    assert "async boom" in caplog.text
+
+
+def test_step_agents_multithreaded_raise_on_error():
+    m = DummyModel()
+    failing = FailingSyncAgent(m)
+    working = SyncAgent(m)
+
+    with pytest.raises(RuntimeError, match="sync boom"):
+        step_agents_multithreaded([failing, working], raise_on_error=True)
+
+    assert working.counter == 1
+
+
+def test_step_agents_parallel_sync_error_isolation():
+    m = DummyModel()
+    failing = FailingAsyncAgent(m)
+    working = AsyncAgent(m)
+
+    failures = step_agents_parallel_sync([failing, working])
+    assert working.counter == 1
+    assert len(failures) == 1
+
+    with pytest.raises(RuntimeError, match="async boom"):
+        step_agents_parallel_sync([failing, working], raise_on_error=True)
+
+
+@pytest.mark.asyncio
+async def test_agentset_do_async_isolates_failure(caplog):
+    m = DummyModel()
+    failing = FailingAsyncAgent(m)
+    working = CustomAsyncAgent(m)
+    agents = AgentSet([failing, working], random=m.random)
+
+    enable_automatic_parallel_stepping("asyncio")
+    with caplog.at_level("ERROR", logger="mesa_llm.parallel_stepping"):
+        results = await agents.do_async("custom_async")
+
+    assert working.counter == 1
+    assert len(results) == 2
+    assert isinstance(results[0], ValueError)
+    assert results[1] == "ok"
+    assert "custom async boom" in caplog.text
+
+    with pytest.raises(ValueError, match="custom async boom"):
+        await agents.do_async("custom_async", raise_on_error=True)
