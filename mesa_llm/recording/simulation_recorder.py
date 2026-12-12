@@ -310,6 +310,8 @@ class SimulationRecorder:
             with open(filepath, "wb") as f:
                 pickle.dump(export_data, f)
 
+        self.events_since_save = 0
+
         logger.info("Simulation recording saved to: %s", filepath)
         return filepath
 

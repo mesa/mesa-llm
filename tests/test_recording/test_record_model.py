@@ -1,5 +1,6 @@
 """Tests for the @record_model decorator."""
 
+import json
 from unittest.mock import Mock, patch
 
 from mesa.model import Model
@@ -119,7 +120,8 @@ class TestRecordModelDecorator:
 
         # Mock the recorder to track calls
         model.recorder = Mock(spec=SimulationRecorder)
-        model.recorder.events = []  # instance attr not in class spec; set explicitly
+        # instance attr not in class spec; set explicitly
+        model.recorder.events_since_save = 0
 
         # Call step
         model.step()
@@ -243,6 +245,65 @@ class TestRecordModelDecorator:
 
         # Check that atexit.register was called
         mock_atexit.assert_called_once()
+
+    @patch("mesa_llm.recording.record_model.atexit.register")
+    def test_exit_save_skipped_after_manual_save(self, mock_atexit, temp_dir):
+        """A manually saved recording must not be written a second time at exit."""
+
+        @record_model(output_dir=str(temp_dir))
+        class SimpleModel(Model):
+            def step(self):
+                pass
+
+        model = SimpleModel()
+        auto_save = mock_atexit.call_args.args[0]
+
+        model.step()
+        model.save_recording("final_simulation.json")
+        auto_save()
+
+        assert [path.name for path in temp_dir.iterdir()] == ["final_simulation.json"]
+
+    @patch("mesa_llm.recording.record_model.atexit.register")
+    def test_exit_save_keeps_events_recorded_after_manual_save(
+        self, mock_atexit, temp_dir
+    ):
+        """Events recorded after the last manual save are still saved at exit."""
+
+        @record_model(output_dir=str(temp_dir))
+        class SimpleModel(Model):
+            def step(self):
+                pass
+
+        model = SimpleModel()
+        auto_save = mock_atexit.call_args.args[0]
+
+        model.step()
+        model.save_recording("checkpoint.json")
+        model.step()
+        auto_save()
+
+        exit_files = [p for p in temp_dir.iterdir() if p.name != "checkpoint.json"]
+        assert len(exit_files) == 1
+        events = json.loads(exit_files[0].read_text())["events"]
+        assert [e["step"] for e in events if e["event_type"] == "step_end"] == [1, 2]
+
+    @patch("mesa_llm.recording.record_model.atexit.register")
+    def test_exit_save_without_manual_save(self, mock_atexit, temp_dir):
+        """A recording that was never saved is written at exit."""
+
+        @record_model(output_dir=str(temp_dir))
+        class SimpleModel(Model):
+            def step(self):
+                pass
+
+        model = SimpleModel()
+        auto_save = mock_atexit.call_args.args[0]
+
+        model.step()
+        auto_save()
+
+        assert len(list(temp_dir.iterdir())) == 1
 
     def test_multiple_model_classes_independent(self, temp_dir):
         """Test that decorating multiple model classes works independently."""
