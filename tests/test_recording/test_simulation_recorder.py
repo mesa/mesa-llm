@@ -418,6 +418,34 @@ class TestSimulationRecorder:
 
         assert recorder.simulation_metadata["completion_status"] == "unknown"
 
+    def test_save_resets_events_since_save(self, mock_model, recorder):
+        """A manual save leaves no unsaved events, until the next event."""
+        mock_model.max_steps = 10
+        recorder.record_event("event1", {"data": "1"})
+        assert recorder.events_since_save == 1
+
+        recorder.save("manual.json")
+        assert recorder.events_since_save == 0
+
+        recorder.record_event("event2", {"data": "2"})
+        assert recorder.events_since_save == 1
+
+    def test_failed_save_keeps_events_since_save(self, mock_model, recorder):
+        """A save that fails must not mark the events as saved."""
+        mock_model.max_steps = 10
+        recorder.record_event("event1", {"data": "1"})
+
+        with (
+            patch(
+                "mesa_llm.recording.simulation_recorder.json.dump",
+                side_effect=OSError("disk full"),
+            ),
+            pytest.raises(OSError, match="disk full"),
+        ):
+            recorder.save("manual.json")
+
+        assert recorder.events_since_save == 1
+
     def test_event_id_generation(self, recorder):
         """Test that event IDs are generated correctly."""
         recorder.record_event("event1", {"data": "1"})
