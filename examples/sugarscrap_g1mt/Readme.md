@@ -28,7 +28,7 @@ This model is implemented using Mesa-LLM, unlike the original deterministic vers
 
         Function: Scans the local grid within the agent's vision radius.
 
-        Action: Identifies the cell with the highest current_amount of resources, moves the agent there, and automatically harvests the full amount into the agent's inventory.
+        Action: Scores each scanned cell by the Cobb-Douglas welfare of the Trader's potential inventory after harvesting it, using metabolism based weights for sugar and spice, then moves the agent to the highest scoring cell and harvests the full amount into the agent's inventory. The winning cell is not necessarily the one with the highest raw `current_amount`: a smaller amount of the resource the Trader is short on can score higher than a larger amount of a resource they already hold in plenty.
 
 -  `propose_trade:`
 
@@ -43,7 +43,7 @@ A Trader agent moves to a new location and harvests resources if the following l
 
 Scan: The agent inspects all cells within its *vision range* (von Neumann neighborhood).
 
-Identify: It identifies the cell containing a *Resource* agent with the highest *current_amount* of sugar/spice.
+Identify: It ranks the scanned cells by Cobb-Douglas welfare, computed from the Trader's current inventory plus the sugar and spice at each cell, weighted by the Trader's sugar and spice metabolism. It selects the cell with the highest welfare score, which may not be the cell with the greatest raw amount of sugar or spice. For example, a Trader holding 2 sugar and 10 spice with equal metabolism weights scores a cell offering 9 sugar at welfare sqrt(11 x 10) = 10.49, above a cell offering 12 spice at sqrt(2 x 22) = 6.63, even though the second cell offers more raw resource.
 
 Harvest: The agent moves to that cell, sets the resource's amount to 0, and adds the harvested amount to its own inventory.
 
