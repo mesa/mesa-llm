@@ -837,7 +837,7 @@ class LLMAgent(Agent):
                     tuple(self.pos),
                     moore=True,
                     include_center=False,
-                    radius=self.vision,
+                    radius=int(self.vision),
                 )
             elif grid and isinstance(
                 grid, OrthogonalMooreGrid | OrthogonalVonNeumannGrid
@@ -847,7 +847,7 @@ class LLMAgent(Agent):
                     None,
                 )
                 if agent_cell:
-                    neighborhood = agent_cell.get_neighborhood(radius=self.vision)
+                    neighborhood = agent_cell.get_neighborhood(radius=int(self.vision))
                     neighbors = [a for cell in neighborhood for a in cell.agents]
                 else:
                     neighbors = []

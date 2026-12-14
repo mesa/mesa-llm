@@ -5026,6 +5026,57 @@ def test_generate_obs_standard_grid_with_vision_radius(monkeypatch):
     assert "LLMAgent" in str(obs.local_state)
 
 
+def test_generate_obs_float_vision_on_discrete_grids(monkeypatch):
+    """A whole-number float vision is a valid cell radius on discrete grids."""
+
+    class GridModel(Model):
+        def __init__(self):
+            super().__init__(rng=42)
+            self.grid = MultiGrid(5, 5, torus=False)
+
+    model = GridModel()
+    agent = LLMAgent(model=model, reasoning=ReActReasoning, vision=1.0)
+    nearby = LLMAgent(model=model, reasoning=ReActReasoning)
+    far = LLMAgent(model=model, reasoning=ReActReasoning)
+
+    model.grid.place_agent(agent, (2, 2))
+    model.grid.place_agent(nearby, (2, 3))
+    model.grid.place_agent(far, (2, 4))
+
+    monkeypatch.setattr(agent.memory, "add_to_memory", lambda *args, **kwargs: None)
+
+    obs = agent.generate_obs()
+
+    assert f"LLMAgent {nearby.unique_id}" in obs.local_state
+    assert f"LLMAgent {far.unique_id}" not in obs.local_state
+
+    class OrthoModel(Model):
+        def __init__(self):
+            super().__init__(rng=42)
+            self.grid = OrthogonalMooreGrid(dimensions=(5, 5), random=self.random)
+
+    model = OrthoModel()
+    agent = LLMAgent(model=model, reasoning=ReActReasoning, vision=2.0)
+    neighbor = LLMAgent(model=model, reasoning=ReActReasoning)
+
+    monkeypatch.setattr(agent.memory, "add_to_memory", lambda *args, **kwargs: None)
+
+    agent_cell = next(
+        cell for cell in model.grid.all_cells if cell.coordinate == (2, 2)
+    )
+    neighbor_cell = next(
+        cell for cell in model.grid.all_cells if cell.coordinate == (2, 4)
+    )
+    agent_cell.add_agent(agent)
+    neighbor_cell.add_agent(neighbor)
+    agent.pos = (2, 2)
+    neighbor.pos = (2, 4)
+
+    obs = agent.generate_obs()
+
+    assert f"LLMAgent {neighbor.unique_id}" in obs.local_state
+
+
 def test_generate_obs_orthogonal_grid_branches(monkeypatch):
     """
     Tests the OrthogonalMooreGrid-specific observation logic in generate_obs().
