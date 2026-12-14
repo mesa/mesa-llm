@@ -121,6 +121,22 @@ class TestSimulationRecorder:
         event = recorder.events[0]
         assert event.content == {"message": message_content, "recipient_ids": [456]}
 
+    def test_record_event_preserves_original_message(self, recorder):
+        message = {"items": ["a"]}
+        recipients = [1]
+        metadata = {"tags": ["original"]}
+        recorder.record_event(
+            "message", content=message, recipient_ids=recipients, metadata=metadata
+        )
+
+        message["items"].append("b")
+        recipients.append(2)
+        metadata["tags"].clear()
+
+        event = recorder.events[0]
+        assert event.content == {"message": {"items": ["a"]}, "recipient_ids": [1]}
+        assert event.metadata == {"tags": ["original"]}
+
     def test_record_model_event(self, recorder):
         """Test recording a model-level event."""
         recorder.record_model_event(event_type="step_start", content={"step": 1})
