@@ -1,6 +1,8 @@
 """Tests for the AgentViewer class and agent analysis functionality."""
 
 import json
+import pickle
+from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
 import pytest
@@ -614,3 +616,59 @@ class TestQuickAgentView:
         quick_agent_view(str(json_path), agent_id=None)
 
         mock_viewer.show_simulation_info.assert_called_once()
+
+    def test_pickle_recording_timeline_and_conversations(self, recorder, temp_dir):
+        """Test AgentViewer timeline and conversations with pickle recordings."""
+        recorder.model.max_steps = 10
+        recorder.record_event(
+            "message",
+            content="hello",
+            agent_id=1,
+            recipient_ids=[2],
+        )
+        with pytest.warns(
+            FutureWarning, match="Pickle recording support is deprecated"
+        ):
+            pkl_path = recorder.save("viewer_test.pkl", format="pickle")
+
+        with pytest.warns(
+            FutureWarning, match="Pickle recording support is deprecated"
+        ):
+            viewer = AgentViewer(str(pkl_path))
+        viewer.console = Mock()
+        viewer.view_agent_timeline(1)
+        viewer.view_agent_conversations(1)
+        assert viewer.console.print.called
+
+    def test_legacy_pickle_datetime_timestamps_timeline_and_conversations(
+        self, temp_dir
+    ):
+        """Test AgentViewer handles raw datetime timestamps from legacy .pkl files."""
+        legacy_pkl = temp_dir / "legacy.pkl"
+        ts = datetime(2025, 1, 1, 12, 30, 0, tzinfo=UTC)
+        payload = {
+            "metadata": {},
+            "agent_summaries": {},
+            "events": [
+                {
+                    "event_id": "e1",
+                    "timestamp": ts,
+                    "step": 0,
+                    "agent_id": 1,
+                    "event_type": "message",
+                    "content": {"message": "hi", "recipient_ids": [2]},
+                    "metadata": {},
+                }
+            ],
+        }
+        with open(legacy_pkl, "wb") as f:
+            pickle.dump(payload, f)
+
+        with pytest.warns(
+            FutureWarning, match="Pickle recording support is deprecated"
+        ):
+            viewer = AgentViewer(str(legacy_pkl))
+        viewer.console = Mock()
+        viewer.view_agent_timeline(1)
+        viewer.view_agent_conversations(1)
+        assert viewer.console.print.called
