@@ -285,7 +285,10 @@ class SimulationRecorder:
         # Prepare export data
         export_data = {
             "metadata": self.simulation_metadata,
-            "events": [asdict(event) for event in self.events],
+            "events": [
+                {**asdict(event), "timestamp": event.timestamp.isoformat()}
+                for event in self.events
+            ],
             "agent_summaries": {
                 agent_id: self.export_agent_memory(agent_id)["summary"]
                 for agent_id in {

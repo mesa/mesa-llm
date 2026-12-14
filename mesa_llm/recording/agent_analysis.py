@@ -253,7 +253,10 @@ class AgentViewer:
         self.console.print(f"Showing {len(events)} events\n", style="dim")
 
         for event in events:
-            timestamp = datetime.fromisoformat(event["timestamp"]).strftime("%H:%M:%S")
+            ts = event["timestamp"]
+            timestamp = (
+                ts if isinstance(ts, datetime) else datetime.fromisoformat(ts)
+            ).strftime("%H:%M:%S")
             title = (
                 f"Step {event['step']} | {timestamp} | {event['event_type'].title()}"
             )
@@ -306,7 +309,10 @@ class AgentViewer:
         all_messages.sort(key=lambda x: x[2]["timestamp"])
 
         for direction, sender_id, event in all_messages:
-            timestamp = datetime.fromisoformat(event["timestamp"]).strftime("%H:%M:%S")
+            ts = event["timestamp"]
+            timestamp = (
+                ts if isinstance(ts, datetime) else datetime.fromisoformat(ts)
+            ).strftime("%H:%M:%S")
             message = event["content"].get("message", "")
 
             if direction == "SENT":

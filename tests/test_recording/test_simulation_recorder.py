@@ -440,3 +440,21 @@ class TestSimulationRecorder:
 
             assert nonexistent_dir.exists()
             assert recorder.output_dir == nonexistent_dir
+
+    def test_save_pickle_serializes_event_timestamps_as_iso_strings(self, recorder):
+        """Test that pickle recordings store event timestamps as ISO strings."""
+        recorder.model.max_steps = 10
+        recorder.record_event("action", {"action": {"name": "wait"}}, agent_id=1)
+
+        with pytest.warns(
+            FutureWarning, match="Pickle recording support is deprecated"
+        ):
+            filepath = recorder.save(filename="timestamps.pkl", format="pickle")
+
+        with open(filepath, "rb") as f:
+            data = pickle.load(f)  # noqa: S301
+
+        assert len(data["events"]) == 2
+        for event in data["events"]:
+            assert isinstance(event["timestamp"], str)
+            datetime.fromisoformat(event["timestamp"])
