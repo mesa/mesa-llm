@@ -136,6 +136,10 @@ class SimulationRecorder:
             else:
                 formatted_content = {"data": content}
 
+        # Snapshot caller-owned data before changing the recorded history.
+        event_content = deepcopy(formatted_content)
+        event_metadata = deepcopy(metadata)
+
         # If recording continues after a save/checkpoint, discard the previous
         # terminal marker so newly recorded events stay chronologically valid.
         if (
@@ -154,8 +158,8 @@ class SimulationRecorder:
             step=self.model.steps,
             agent_id=agent_id,
             event_type=event_type,
-            content=deepcopy(formatted_content),
-            metadata=deepcopy(metadata),
+            content=event_content,
+            metadata=event_metadata,
         )
 
         self.events.append(event)
