@@ -433,7 +433,7 @@ class LLMAgent(Agent):
         return self._action_manager.validate(self, action_choice, actions=actions)
 
     def _action_choice_response_format(self) -> dict[str, str] | type[ActionChoice]:
-        if self.llm.llm_model.startswith("openai/"):
+        if self.llm.active_model.startswith("openai/"):
             return {"type": "json_object"}
         return ActionChoice
 

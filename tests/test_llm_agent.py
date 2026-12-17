@@ -600,6 +600,7 @@ def _assert_rejects_async_action_without_unawaited_warning(call):
 def _make_local_action_choice_agent(
     llm_model: str = "gemini/gemini-2.0-flash",
     api_base: str | None = None,
+    fallback_model: str | None = None,
 ):
     class DummyModel(Model):
         def __init__(self):
@@ -623,6 +624,7 @@ def _make_local_action_choice_agent(
         reasoning=ReActReasoning,
         llm_model=llm_model,
         api_base=api_base,
+        fallback_model=fallback_model,
         actions=[local_increment_counter],
     )
     agent.counter = 0
@@ -982,6 +984,100 @@ def test_choose_action_routes_response_format_and_validates_raw_json_locally(
     assert provider_kwargs["response_format"] is selection_kwargs["response_format"]
     if api_base is not None:
         assert provider_kwargs["api_base"] == api_base
+
+
+_FALLBACK_ACTION_SELECTION_RESPONSE_FORMAT_CASES = (
+    pytest.param(
+        "gemini/gemini-2.0-flash",
+        "openai/gpt-4o",
+        {"type": "json_object"},
+        id="gemini-primary-openai-fallback",
+    ),
+    pytest.param(
+        "openai/gpt-4o",
+        "ollama/llama3.2:3b",
+        ActionChoice,
+        id="openai-primary-ollama-fallback",
+    ),
+)
+
+
+def _make_fallback_active_action_choice_agent(
+    monkeypatch, primary_model, fallback_model
+):
+    provider_calls = []
+
+    def _primary_fails_completion(**kwargs):
+        provider_calls.append(kwargs)
+        if kwargs["model"] == primary_model:
+            raise ValueError("primary failed")
+        return _action_choice_response(
+            json.dumps(
+                {
+                    "name": "local_increment_counter",
+                    "arguments": {"amount": "2"},
+                    "rationale": "Chosen by the fallback model.",
+                }
+            )
+        )
+
+    async def _aprimary_fails_completion(**kwargs):
+        return _primary_fails_completion(**kwargs)
+
+    monkeypatch.setattr("mesa_llm.module_llm.completion", _primary_fails_completion)
+    monkeypatch.setattr("mesa_llm.module_llm.acompletion", _aprimary_fails_completion)
+    agent, _ = _make_local_action_choice_agent(
+        llm_model=primary_model, fallback_model=fallback_model
+    )
+
+    # The primary fails here, so ModuleLLM switches to the fallback on its own.
+    agent.llm.generate(prompt="hello")
+    assert agent.llm.active_model == fallback_model
+    provider_calls.clear()
+    return agent, provider_calls
+
+
+@pytest.mark.parametrize(
+    ("primary_model", "fallback_model", "expected_response_format"),
+    _FALLBACK_ACTION_SELECTION_RESPONSE_FORMAT_CASES,
+)
+def test_choose_action_uses_active_fallback_model_response_format(
+    monkeypatch, primary_model, fallback_model, expected_response_format
+):
+    agent, provider_calls = _make_fallback_active_action_choice_agent(
+        monkeypatch, primary_model, fallback_model
+    )
+
+    choice = agent.choose_action("Choose one local action.")
+
+    assert choice.name == "local_increment_counter"
+    assert len(provider_calls) == 1
+    assert provider_calls[0]["model"] == fallback_model
+    _assert_action_selection_response_format(
+        provider_calls[0]["response_format"], expected_response_format
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("primary_model", "fallback_model", "expected_response_format"),
+    _FALLBACK_ACTION_SELECTION_RESPONSE_FORMAT_CASES,
+)
+async def test_achoose_action_uses_active_fallback_model_response_format(
+    monkeypatch, primary_model, fallback_model, expected_response_format
+):
+    agent, provider_calls = _make_fallback_active_action_choice_agent(
+        monkeypatch, primary_model, fallback_model
+    )
+
+    choice = await agent.achoose_action("Choose one async local action.")
+
+    assert choice.name == "local_increment_counter"
+    assert len(provider_calls) == 1
+    assert provider_calls[0]["model"] == fallback_model
+    _assert_action_selection_response_format(
+        provider_calls[0]["response_format"], expected_response_format
+    )
 
 
 @pytest.mark.parametrize(
