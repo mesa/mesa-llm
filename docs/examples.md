@@ -15,6 +15,18 @@ This example demonstrates:
 - LLM-powered agent reasoning in conflict scenarios
 - Integration of multiple agent types with different behaviors
 
+## El Farol Bar Model
+
+An implementation of Arthur's El Farol Bar problem in which agents decide whether to visit a bar based on previous attendance and their own experience.
+
+**Location:** [examples/el_farol](https://github.com/mesa/mesa-llm/tree/main/examples/el_farol)
+
+This example demonstrates:
+
+- LLM-based planning and attendance forecasting
+- The use of personal memory and shared observations
+- Action selection and feedback
+
 ## Negotiation Model
 
 Implementation of a negotiation model where two types of agents (buyer and seller) negotiate over a product.
