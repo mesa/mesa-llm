@@ -1,70 +1,104 @@
-from typing import TYPE_CHECKING
+"""Example-local actions with execution-time role and spatial validation."""
 
-from examples.epstein_civil_violence.agents import Citizen, CitizenState
+from typing import Literal
+
 from mesa_llm.actions import action
 
-if TYPE_CHECKING:
-    from mesa_llm.llm_agent import LLMAgent
+if __package__:
+    from .agents import (
+        Citizen,
+        CitizenState,
+        Cop,
+        neighborhood_cells,
+        visible_neighbors,
+    )
+else:
+    from agents import Citizen, CitizenState, Cop, neighborhood_cells, visible_neighbors
 
 
 @action
-def change_state(agent: "LLMAgent", state: str) -> str:
-    """
-    Change the state of the agent. The state can be "QUIET" or "ACTIVE"
+def change_state(agent, state: Literal["QUIET", "ACTIVE"]) -> str:
+    """Choose QUIET or ACTIVE, including the citizen's current state.
 
-        Args:
-            state: The state to change the agent to. Must be one of the following: "QUIET" or "ACTIVE"
-            agent: Provided automatically
+    Args:
+        agent: The acting citizen, supplied automatically.
+        state: QUIET or ACTIVE.
 
-        Returns:
-            a string confirming the agent's new state.
+    Returns:
+        Confirmation of the chosen state.
     """
-    state_map = {
-        "QUIET": CitizenState.QUIET,
-        "ACTIVE": CitizenState.ACTIVE,
-    }
-    if state not in state_map:
+    if not isinstance(agent, Citizen) or agent.jail_sentence_left > 0:
+        raise ValueError("Only an eligible citizen can choose a state.")
+    if state not in ("QUIET", "ACTIVE"):
         raise ValueError(f"Invalid state: {state}")
-    agent.state = state_map[state]
-    return f"agent {agent.unique_id} changed state to {state}."
+    agent.state = CitizenState[state]
+    return f"Citizen {agent.unique_id} is {state}."
 
 
 @action
-def arrest_citizen(agent: "LLMAgent", citizen_id: int) -> str:
-    """
-    Arrest a citizen (only if they are active).
+def arrest_citizen(agent, citizen_id: int) -> str:
+    """Arrest one currently visible ACTIVE citizen using its offered integer ID.
 
-        Args:
-            citizen_id: The unique id of the citizen to arrest.
-            agent: Provided automatically
+    Args:
+        agent: The acting cop, supplied automatically.
+        citizen_id: One eligible integer citizen ID from this role-phase offer.
 
-        Returns:
-            a string confirming the citizen's arrest.
+    Returns:
+        The target and its assigned integer sentence.
     """
+    if not isinstance(agent, Cop) or type(citizen_id) is not int:
+        raise ValueError("Arrest requires a cop and an integer citizen ID.")
+    context = agent.current_phase_context
+    if (
+        context is None
+        or context["phase"] != "role"
+        or citizen_id not in context["eligible_ids"]
+    ):
+        raise ValueError("The citizen ID was not offered for this role phase.")
     citizen = next(
-        (
-            model_agent
-            for model_agent in agent.model.agents
-            if model_agent.unique_id == citizen_id
-        ),
+        (other for other in visible_neighbors(agent) if other.unique_id == citizen_id),
         None,
     )
-
-    if citizen is None:
-        raise ValueError(f"Agent {citizen_id} does not exist.")
-    if not isinstance(citizen, Citizen):
-        raise ValueError(f"Agent {citizen_id} is not a citizen.")
-    if citizen.state is not CitizenState.ACTIVE:
-        raise ValueError(f"Citizen {citizen_id} is not active.")
-
-    _, local_state = agent._build_observation()
-    citizen_label = f"{citizen.__class__.__name__} {citizen.unique_id}"
-    if citizen_label not in local_state:
-        raise ValueError(
-            f"Citizen {citizen_id} is not visible to cop {agent.unique_id}."
-        )
-
-    jail_sentence = agent.random.randint(1, agent.max_jail_term)
+    if (
+        not isinstance(citizen, Citizen)
+        or citizen.state is not CitizenState.ACTIVE
+        or citizen.jail_sentence_left > 0
+    ):
+        raise ValueError(f"Citizen {citizen_id} is not an eligible visible target.")
+    citizen.jail_sentence_left = agent.random.randint(0, agent.max_jail_term)
     citizen.state = CitizenState.ARRESTED
-    citizen.jail_sentence_left = jail_sentence
-    return f"agent {citizen_id} arrested by {agent.unique_id}."
+    return (
+        f"Citizen {citizen_id} arrested for {citizen.jail_sentence_left} activations."
+    )
+
+
+@action
+def move_to_candidate(agent, destination_id: str) -> str:
+    """Choose one offered empty destination ID, or explicitly choose stay.
+
+    Args:
+        agent: The acting agent, supplied automatically.
+        destination_id: An offered destination ID or the explicit string stay.
+
+    Returns:
+        The executed move or voluntary stay.
+    """
+    context = agent.current_phase_context
+    if context is None or context["phase"] != "movement":
+        raise ValueError("Movement requires a current movement-phase offer.")
+    if not agent.model.movement or getattr(agent, "jail_sentence_left", 0) > 0:
+        raise ValueError("This agent cannot move now.")
+    if destination_id == "stay":
+        return "voluntary_stay"
+    candidates = context["candidates"]
+    if destination_id not in candidates:
+        raise ValueError(f"Destination {destination_id!r} was not offered.")
+    position = candidates[destination_id]
+    destination = next(
+        (cell for cell in neighborhood_cells(agent) if cell.coordinate == position),
+        None,
+    )
+    if destination is None or not destination.is_empty:
+        raise ValueError("Destination must still be empty and inside current vision.")
+    agent.move_to(destination)
+    return f"moved_to {position}"
