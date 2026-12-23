@@ -16,7 +16,7 @@ This model is implemented using Mesa-LLM, unlike the original deterministic vers
 
         Internal State: Dynamically updates a context string with current inventory (Sugar, Spice) and hunger warnings to guide the LLM.
 
-        Metabolism: Consumes a fixed amount of resources per step. Zero inventory results in agent removal (death).
+        Metabolism: At initialization, each Trader receives sugar and spice metabolism values from 1 to 4. These individual values determine how much of each resource it consumes per step. Zero inventory results in agent removal (death).
 
         MRS Calculation: Computes the Marginal Rate of Substitution (MRS) using the Cobb-Douglas formula to value Sugar vs. Spice relative to biological needs.
 
