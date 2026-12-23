@@ -41,7 +41,7 @@ This model is implemented using Mesa-LLM, unlike the original deterministic vers
 
 A Trader agent moves to a new location and harvests resources if the following logic, executed by the *move_to_best_resource action*, is satisfied:
 
-Scan: The agent inspects all cells within its *vision range* (von Neumann neighborhood).
+Scan: The agent inspects all cells within its *vision range* (Moore neighborhood).
 
 Identify: It identifies the cell containing a *Resource* agent with the highest *current_amount* of sugar/spice.
 
