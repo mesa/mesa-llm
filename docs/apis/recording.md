@@ -23,7 +23,8 @@ class MyModel(Model):
 
 # Save recording manually
 model = MyModel()
-model.run_simulation()
+for _ in range(3):
+   model.step()
 model.save_recording("final_simulation.json")
 ```
 
