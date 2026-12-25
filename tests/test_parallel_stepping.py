@@ -193,14 +193,20 @@ def test_step_agents_parallel_sync_in_running_loop():
     m = DummyModel()
     a1 = SyncAgent(m)
     a2 = AsyncAgent(m)
+    failing = FailingAsyncAgent(m)
+    working = AsyncAgent(m)
 
     async def wrapper():
         # running inside an event loop
         step_agents_parallel_sync([a1, a2])
 
+        with pytest.raises(RuntimeError, match="async boom"):
+            step_agents_parallel_sync([failing, working], raise_on_error=True)
+
     asyncio.run(wrapper())
     assert a1.counter == 1
     assert a2.counter == 1
+    assert working.counter == 1
 
 
 class FailingSyncAgent(Agent):

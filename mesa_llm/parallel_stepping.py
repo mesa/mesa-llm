@@ -122,19 +122,24 @@ def step_agents_parallel_sync(
     if _PARALLEL_STEPPING_MODE == "asyncio":
         try:
             asyncio.get_running_loop()
-            # If in event loop, use thread
-            with concurrent.futures.ThreadPoolExecutor() as executor:
-                future = executor.submit(
-                    lambda: asyncio.run(
-                        step_agents_parallel(agents, raise_on_error=raise_on_error)
-                    )
-                )
-                return future.result()
         except RuntimeError:
+            has_running_loop = False
+        else:
+            has_running_loop = True
+
+        if not has_running_loop:
             # No event loop - create one
             return asyncio.run(
                 step_agents_parallel(agents, raise_on_error=raise_on_error)
             )
+        # If in event loop, use thread
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(
+                lambda: asyncio.run(
+                    step_agents_parallel(agents, raise_on_error=raise_on_error)
+                )
+            )
+            return future.result()
     elif _PARALLEL_STEPPING_MODE == "threading":
         return step_agents_multithreaded(agents, raise_on_error=raise_on_error)
     else:
