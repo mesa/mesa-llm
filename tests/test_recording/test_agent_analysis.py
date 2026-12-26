@@ -396,6 +396,27 @@ class TestAgentViewer:
         # Should use precomputed summary data
         assert mock_console.print.call_count > 0
 
+    @pytest.mark.parametrize("text", ["go [north]", "done [/INST]"])
+    @pytest.mark.parametrize(
+        "view",
+        ["view_agent_timeline", "view_agent_conversations", "view_agent_decisions"],
+    )
+    def test_views_show_square_brackets_in_agent_text(
+        self, temp_recording_file, capsys, view, text
+    ):
+        """Agent text is printed as written, not parsed as Rich markup."""
+        json_path, _ = temp_recording_file
+        viewer = AgentViewer(str(json_path))
+        for event in viewer.agent_events[123]:
+            if event["event_type"] == "message":
+                event["content"]["message"] = text
+            elif event["event_type"] == "plan":
+                event["content"] = {"plan_content": {"content": text}}
+
+        getattr(viewer, view)(123)
+
+        assert text in capsys.readouterr().out
+
     @patch("mesa_llm.recording.agent_analysis.Prompt.ask")
     @patch("mesa_llm.recording.agent_analysis.Console")
     def test_interactive_mode_quit(
