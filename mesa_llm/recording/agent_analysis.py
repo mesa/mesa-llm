@@ -18,6 +18,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
+from rich.text import Text
 
 
 class AgentViewer:
@@ -260,7 +261,7 @@ class AgentViewer:
             formatted = self._format_event(event)
 
             panel = Panel(
-                formatted,
+                Text(formatted),
                 title=title,
                 title_align="left",
                 border_style="bright_blue"
@@ -319,7 +320,9 @@ class AgentViewer:
                 title = f"RECEIVED Step {event['step']} | {timestamp}"
                 style = "blue"
 
-            panel = Panel(content, title=title, title_align="left", border_style=style)
+            panel = Panel(
+                Text(content), title=title, title_align="left", border_style=style
+            )
             self.console.print(panel)
 
     def view_agent_decisions(self, agent_id):
@@ -349,7 +352,7 @@ class AgentViewer:
             for event in step_events:
                 formatted = self._format_event(event)
                 panel = Panel(
-                    formatted,
+                    Text(formatted),
                     title=f"{event['event_type'].title()}",
                     border_style="cyan",
                 )
