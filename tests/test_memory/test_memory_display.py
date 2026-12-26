@@ -37,6 +37,21 @@ def test_display_shows_square_brackets_in_agent_text(capsys, wrap, text):
     assert "[cyan]" not in output
 
 
+@pytest.mark.parametrize("event_type", ["/INST", "#summary", "note]"])
+def test_display_shows_event_type_that_looks_like_markup(capsys, event_type):
+    """Event types are user-defined, so headings are printed as written too."""
+    agent = SimpleNamespace(
+        unique_id=1,
+        model=SimpleNamespace(steps=1),
+        memory=SimpleNamespace(display=True),
+    )
+    entry = MemoryEntry(content={event_type: "text"}, step=1, agent=agent)
+
+    entry.display()
+
+    assert f"[{event_type.title()}]" in capsys.readouterr().out
+
+
 def test_str_does_not_escape_agent_text():
     """The string used in prompts keeps the agent's text unchanged."""
     entry = MemoryEntry(content={"message": "go [north]"}, step=1, agent=None)

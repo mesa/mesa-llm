@@ -145,7 +145,8 @@ class MemoryEntry:
             if not value:
                 continue
 
-            lines.append(f"\n[bold cyan][{format_text(key.title())}][/bold cyan]")
+            heading = format_text(f"[{key.title()}]")
+            lines.append(f"\n[bold cyan]{heading}[/bold cyan]")
             if isinstance(value, list):
                 for i, item in enumerate(value, 1):
                     lines.append(f"   [blue]({i})[/blue]")
