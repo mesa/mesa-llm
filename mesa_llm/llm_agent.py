@@ -1191,10 +1191,10 @@ class LLMAgent(Agent):
                 """
                 This is the wrapper that is used to integrate the pre_step and post_step methods into the step method of the child agent.
                 """
-                LLMAgent.pre_step(self, *args, **kwargs)
+                LLMAgent.pre_step(self)
                 return _run_step_body_with_post(
                     lambda: user_step(self, *args, **kwargs),
-                    lambda: LLMAgent.post_step(self, *args, **kwargs),
+                    lambda: LLMAgent.post_step(self),
                     "post_step",
                 )
 
