@@ -5907,3 +5907,23 @@ def test_system_prompt_proxies_llm_prompt(basic_agent):
     basic_agent.llm.system_prompt = "LLM prompt"
 
     assert basic_agent.system_prompt == "LLM prompt"
+
+
+def test_step_wrapper_forwards_args_only_to_user_step():
+    """step() args go to the subclass step, not to pre_step/post_step."""
+
+    class ParamStepAgent(LLMAgent):
+        def __init__(self, model):
+            super().__init__(model, reasoning=ReActReasoning)
+            self.calls = []
+
+        def step(self, mode="default", multiplier=1):
+            self.calls.append((mode, multiplier))
+            return mode
+
+    model = Model(rng=42)
+    agent = ParamStepAgent(model)
+
+    assert agent.step("explore", multiplier=3) == "explore"
+    model.agents.shuffle_do("step", mode="trade", multiplier=2)
+    assert agent.calls == [("explore", 3), ("trade", 2)]
