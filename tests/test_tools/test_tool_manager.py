@@ -1207,6 +1207,53 @@ class TestToolManager:
         assert len(schemas_1) == len(schemas_2) == 1
         assert schemas_1[0]["function"]["name"] == schemas_2[0]["function"]["name"]
 
+    def test_call_tools_awaits_result_of_sync_wrapper(self):
+        """A synchronous wrapper can return a coroutine instead of a value."""
+        calls = []
+
+        async def lookup(value):
+            calls.append(value)
+            return value.upper()
+
+        def fetch(value: str):
+            return lookup(value)
+
+        manager = ToolManager(tools=[fetch])
+        call = Mock(id="fetch-1")
+        call.function.name = "fetch"
+        call.function.arguments = '{"value": "hello"}'
+
+        results = manager.call_tools(Mock(), Mock(tool_calls=[call]))
+
+        assert results[0]["response"] == "HELLO"
+        assert calls == ["hello"]
+
+    @pytest.mark.asyncio
+    async def test_acall_tools_isolates_failed_awaitable(self):
+        """Errors raised while awaiting a tool stay local to that call."""
+
+        async def fail():
+            raise ValueError("lookup failed")
+
+        def fetch():
+            return fail()
+
+        def other():
+            return "ok"
+
+        manager = ToolManager(tools=[fetch, other])
+        calls = []
+        for name in ("fetch", "other"):
+            call = Mock(id=name)
+            call.function.name = name
+            call.function.arguments = "{}"
+            calls.append(call)
+
+        results = await manager.acall_tools(Mock(), Mock(tool_calls=calls))
+
+        assert results[0]["response"] == "Error: lookup failed"
+        assert results[1]["response"] == "ok"
+
     @pytest.mark.asyncio
     async def test_acall_tools_success(self, monkeypatch):
         """

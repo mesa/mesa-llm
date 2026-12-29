@@ -333,11 +333,10 @@ class ToolManager:
             if expects_agent:
                 filtered_args["agent"] = agent
 
-            # Execute (sync or async)
-            if inspect.iscoroutinefunction(function_to_call):
-                function_response = await function_to_call(**filtered_args)
-            else:
-                function_response = function_to_call(**filtered_args)
+            # A synchronous wrapper may also return an awaitable.
+            function_response = function_to_call(**filtered_args)
+            if inspect.isawaitable(function_response):
+                function_response = await function_response
 
             # Only treat None as empty
             if function_response is None:
