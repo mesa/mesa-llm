@@ -296,6 +296,25 @@ class TestSTLTMemory:
 
         assert memory.step_content["observation"] == obs2
 
+    def test_in_progress_entry_is_labeled_current_step(self, mock_agent):
+        """The entry of a running step has no step number yet (issue #414)."""
+        memory = STLTMemory(agent=mock_agent, llm_model="provider/test_model")
+        memory.short_term_memory.append(
+            MemoryEntry(
+                content={"message": {"message": "old", "sender": 2}},
+                step=0,
+                agent=mock_agent,
+            )
+        )
+        memory.add_to_memory("message", {"message": "hello", "sender": 1})
+        memory.process_step(pre_step=True)
+
+        assert memory.short_term_memory[-1].step is None
+        for text in (memory.get_prompt_ready(), memory.get_communication_history()):
+            assert "Step 0: " in text
+            assert "Current step: " in text
+            assert "None" not in text
+
     def test_get_prompt_ready_returns_str(self, mock_agent):
         """Test that get_prompt_ready returns a str, not a list (issue #116)."""
         memory = STLTMemory(agent=mock_agent, llm_model="provider/test_model")
