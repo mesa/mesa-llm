@@ -7,6 +7,11 @@ if TYPE_CHECKING:
     from mesa_llm.llm_agent import LLMAgent
 
 
+def _step_label(entry: MemoryEntry) -> str:
+    # The entry of a step that is still running has step=None until post-step.
+    return "Current step" if entry.step is None else f"Step {entry.step}"
+
+
 class STLTMemory(Memory):
     """
     Implements a dual-memory system where recent experiences are stored in short-term memory with limited capacity, and older memories are consolidated into long-term summaries using LLM-based summarization.
@@ -236,7 +241,7 @@ class STLTMemory(Memory):
             lines = []
             for st_memory_entry in self.short_term_memory:
                 lines.append(
-                    f"Step {st_memory_entry.step}: \n{st_memory_entry.content}"
+                    f"{_step_label(st_memory_entry)}: \n{st_memory_entry.content}"
                 )
             return "\n".join(lines)
 
@@ -257,7 +262,9 @@ class STLTMemory(Memory):
             msgs = entry.content["message"]
             if isinstance(msgs, list):
                 for msg in msgs:
-                    lines.append(f"Step {entry.step}: {_format_message_entry(msg)}\n\n")
+                    lines.append(
+                        f"{_step_label(entry)}: {_format_message_entry(msg)}\n\n"
+                    )
             else:
-                lines.append(f"Step {entry.step}: {_format_message_entry(msgs)}\n\n")
+                lines.append(f"{_step_label(entry)}: {_format_message_entry(msgs)}\n\n")
         return "\n".join(lines)
