@@ -356,6 +356,42 @@ class TestAgentViewer:
         )
 
     @patch("mesa_llm.recording.agent_analysis.Console")
+    def test_view_agent_conversations_non_dict_message_content(
+        self, mock_console_class, temp_recording_file
+    ):
+        """Test viewing conversations handles non-dict message content without crashing."""
+        json_path, _ = temp_recording_file
+        mock_console = Mock()
+        mock_console_class.return_value = mock_console
+
+        viewer = AgentViewer(str(json_path))
+        viewer.agent_events[123].append(
+            {
+                "event_type": "message",
+                "timestamp": "2025-06-23T05:10:00+00:00",
+                "step": 2,
+                "content": "plain text message",
+            }
+        )
+        viewer.agent_events[456].append(
+            {
+                "event_type": "message",
+                "timestamp": "2025-06-23T05:11:00+00:00",
+                "step": 3,
+                "content": "another plain text message",
+            }
+        )
+
+        viewer.view_agent_conversations(123)
+
+        panels = [
+            call[0][0]
+            for call in mock_console.print.call_args_list
+            if call[0] and hasattr(call[0][0], "renderable")
+        ]
+        assert any("plain text message" in str(p.renderable) for p in panels)
+
+    @patch("mesa_llm.recording.agent_analysis.Console")
     def test_view_agent_decisions(self, mock_console_class, temp_recording_file):
         """Test viewing agent decision-making process."""
         json_path, _ = temp_recording_file
@@ -394,6 +430,29 @@ class TestAgentViewer:
         viewer.view_agent_summary(123)
 
         # Should use precomputed summary data
+        assert mock_console.print.call_count > 0
+
+    @patch("mesa_llm.recording.agent_analysis.Console")
+    def test_view_agent_summary_non_dict_message_content(
+        self, mock_console_class, temp_recording_file
+    ):
+        """Test viewing summary handles non-dict message content without crashing."""
+        json_path, _ = temp_recording_file
+        mock_console = Mock()
+        mock_console_class.return_value = mock_console
+
+        viewer = AgentViewer(str(json_path))
+        viewer.agent_events[456].append(
+            {
+                "event_type": "message",
+                "timestamp": "2025-06-23T05:11:00+00:00",
+                "step": 3,
+                "content": "plain text message",
+            }
+        )
+
+        viewer.view_agent_summary(123)
+
         assert mock_console.print.call_count > 0
 
     @patch("mesa_llm.recording.agent_analysis.Prompt.ask")
