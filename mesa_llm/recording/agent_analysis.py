@@ -285,9 +285,12 @@ class AgentViewer:
             if other_id == agent_id:
                 continue
             for event in other_events:
-                if event["event_type"] == "message" and agent_id in event[
-                    "content"
-                ].get("recipient_ids", []):
+                event_content = event.get("content", {})
+                if (
+                    event["event_type"] == "message"
+                    and isinstance(event_content, dict)
+                    and agent_id in event_content.get("recipient_ids", [])
+                ):
                     received_messages.append((other_id, event))
 
         self.console.print(f"\nConversations for Agent {agent_id}", style="bold blue")
@@ -307,10 +310,15 @@ class AgentViewer:
 
         for direction, sender_id, event in all_messages:
             timestamp = datetime.fromisoformat(event["timestamp"]).strftime("%H:%M:%S")
-            message = event["content"].get("message", "")
+            event_content = event.get("content", {})
+            if isinstance(event_content, dict):
+                message = event_content.get("message", "")
+                recipients = event_content.get("recipient_ids", [])
+            else:
+                message = str(event_content)
+                recipients = []
 
             if direction == "SENT":
-                recipients = event["content"].get("recipient_ids", [])
                 content = f"To agents {recipients}: {message}"
                 title = f"SENT Step {event['step']} | {timestamp}"
                 style = "green"
@@ -406,9 +414,12 @@ class AgentViewer:
             if other_id == agent_id:
                 continue
             for event in other_events:
-                if event["event_type"] == "message" and agent_id in event[
-                    "content"
-                ].get("recipient_ids", []):
+                event_content = event.get("content", {})
+                if (
+                    event["event_type"] == "message"
+                    and isinstance(event_content, dict)
+                    and agent_id in event_content.get("recipient_ids", [])
+                ):
                     received_count += 1
 
         # Activity statistics table
